@@ -99,7 +99,10 @@ try {
     child = start();
     await waitUntilUp();
     const again = await fetch(`${base}/${body.code}`, { redirect: "manual" });
-    check(again.headers.get("location") === "https://example.com/smoke-target", "links survive a restart (SQLite)");
+    check(
+      again.headers.get("location") === "https://example.com/smoke-target",
+      "links survive a restart (SQLite)",
+    );
     check(output.includes('"statusCode":302'), "requests are logged");
     check(!output.includes("smoke-target"), "logs hold no target URL");
     check(!output.includes("remoteAddress"), "logs hold no client IP");

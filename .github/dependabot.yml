@@ -19,9 +19,17 @@ updates:
     groups:
       dev-dependencies:
         dependency-type: development
+    ignore:
+      # @types/node follows the Node major in engines (24).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    # Stay on the Node 24 LTS line (odd majors are never LTS); digest and patch updates still come.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
