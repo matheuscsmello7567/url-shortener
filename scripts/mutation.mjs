@@ -257,6 +257,13 @@ const MUTATIONS = [
     `{ ...SECURITY_HEADERS, "strict-transport-security": "max-age=31536000" }`,
     "{ ...SECURITY_HEADERS }",
   ],
+  [
+    "M39",
+    "every live window walked again for each new client (CPU)",
+    "src/adapters/fixed-window-rate-limiter.ts",
+    "if (time < window.resetAt) return;",
+    "if (time < window.resetAt) continue;",
+  ],
 ];
 
 const only = new Set(process.argv.slice(2));

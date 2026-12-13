@@ -78,6 +78,45 @@ describe("FixedWindowRateLimiter", () => {
     expect(instance.hit("a").allowed).toBe(false);
     expect(instance.hit("b")).toEqual({ allowed: true });
   });
+
+  it("drops only the expired windows at the front and keeps the live ones", () => {
+    const { instance, advance } = limiter({ max: 1, maxKeys: 3, windowMs: 10_000 });
+    instance.hit("a");
+    advance(5000);
+    instance.hit("b");
+    instance.hit("c");
+    advance(6000); // only a's window ended
+    expect(instance.hit("d")).toEqual({ allowed: true });
+    expect(instance.size).toBe(3);
+    expect(instance.hit("b").allowed).toBe(false); // b and c kept their counts
+    expect(instance.hit("c").allowed).toBe(false);
+  });
+
+  it("admits a new client without walking every live window", () => {
+    const { instance } = limiter({ max: 5, maxKeys: 1000 });
+    for (let i = 0; i < 1000; i++) instance.hit(`c${String(i)}`);
+
+    // Counts the entries handed out by every Map iteration during one hit.
+    let visited = 0;
+    const entries = Map.prototype[Symbol.iterator];
+    Map.prototype[Symbol.iterator] = function <K, V>(this: Map<K, V>): MapIterator<[K, V]> {
+      const inner = entries.call(this) as MapIterator<[K, V]>;
+      const counting = Object.create(inner) as MapIterator<[K, V]>;
+      counting.next = () => {
+        const step = inner.next();
+        if (step.done !== true) visited++;
+        return step;
+      };
+      return counting;
+    };
+    try {
+      expect(instance.hit("newcomer")).toEqual({ allowed: true });
+    } finally {
+      Map.prototype[Symbol.iterator] = entries;
+    }
+    expect(visited).toBeLessThanOrEqual(2);
+    expect(instance.size).toBe(1000);
+  });
 });
 
 describe("clientKey", () => {
