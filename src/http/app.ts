@@ -13,7 +13,10 @@ import type { Link, RateLimiter } from "../ports.js";
 
 export interface AppOptions {
   service: LinkService;
+  /** Per client (clientKey of the request address). */
   limiter: RateLimiter;
+  /** For the whole service: caps how fast the database can grow, whatever the number of clients. */
+  globalLimiter: RateLimiter;
   baseUrl: string;
   trustProxy: false | string[];
   logger: { level: string; stream?: Writable };
@@ -58,21 +61,34 @@ function sendError(reply: FastifyReply, status: number, body: Record<string, str
 }
 
 export function buildApp(options: AppOptions): FastifyInstance {
-  const { service, limiter, baseUrl } = options;
+  const { service, limiter, globalLimiter, baseUrl } = options;
+  // HSTS only makes sense when the public origin is https (a proxy terminates TLS in front).
+  const headers: Record<string, string> = baseUrl.startsWith("https:")
+    ? { ...SECURITY_HEADERS, "strict-transport-security": "max-age=31536000" }
+    : { ...SECURITY_HEADERS };
 
   const fastifyOptions: FastifyHttpOptions<Server> = {
     bodyLimit: BODY_LIMIT,
+    // A code has 8 characters; longer path parameters never match a route (plain 404).
+    routerOptions: { maxParamLength: 16 },
+    // Errors the router raises before any route (bad percent-encoding): same fixed JSON,
+    // same headers, nothing echoed (SEV-4).
+    frameworkErrors: (_error, _request, reply) => {
+      reply.headers(headers);
+      sendError(reply, 400, { error: "invalid_request", message: "the request path is not valid" });
+    },
     trustProxy: options.trustProxy,
     // Reject, never repair: no type coercion (42 -> "42"), no silent removal of extra keys.
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
     logger: {
       level: options.logger.level,
       ...(options.logger.stream ? { stream: options.logger.stream } : {}),
-      // No personal data in logs: no client IP, no headers, no query string, no body.
+      // No personal data in logs: no client IP, no headers, no query string, no body, and
+      // the route pattern instead of the path, since a short code can be a capability (SEV-5).
       serializers: {
-        req: (req: { method: string; url: string }) => ({
+        req: (req: { method: string; routeOptions?: { url?: string | undefined } }) => ({
           method: req.method,
-          url: req.url.replace(/\?.*$/s, ""),
+          url: req.routeOptions?.url ?? "(no route)",
         }),
         res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
       },
@@ -88,7 +104,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   app.addHook("onSend", (_request, reply, payload, done) => {
-    reply.headers(SECURITY_HEADERS);
+    reply.headers(headers);
     done(null, payload);
   });
 
@@ -99,8 +115,10 @@ export function buildApp(options: AppOptions): FastifyInstance {
     {
       schema: { body: createBodySchema },
       // The limit runs before validation, so failed attempts count too (slows down probing).
+      // The client's own limit goes first, so one noisy client does not use up the global cap.
       onRequest: (request, reply, done) => {
-        const decision = limiter.hit(clientKey(request.ip));
+        let decision = limiter.hit(clientKey(request.ip));
+        if (decision.allowed) decision = globalLimiter.hit("global");
         if (decision.allowed) {
           done();
           return;

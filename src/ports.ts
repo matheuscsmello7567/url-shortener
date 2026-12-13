@@ -10,7 +10,10 @@ export interface Link {
 export interface LinkStore {
   /** Saves the link unless its code exists. Returns false on a collision; never overwrites. */
   insert(link: Link): Promise<boolean>;
+  /** Only active links: a disabled one is not found. */
   findByCode(code: string): Promise<Link | undefined>;
+  /** Takes a link down (abuse). The code stays reserved, so it never points anywhere else. */
+  disable(code: string): Promise<boolean>;
   close(): void;
 }
 

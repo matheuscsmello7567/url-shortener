@@ -6,7 +6,9 @@ import { type AppOptions, buildApp } from "../src/http/app.js";
 import { LinkService } from "../src/link-service.js";
 import type { LinkStore } from "../src/ports.js";
 
-function setup(overrides: Partial<AppOptions> & { store?: LinkStore; max?: number } = {}) {
+function setup(
+  overrides: Partial<AppOptions> & { store?: LinkStore; max?: number; globalMax?: number } = {},
+) {
   const store = overrides.store ?? new MemoryLinkStore();
   let n = 0;
   const service = new LinkService({
@@ -25,6 +27,11 @@ function setup(overrides: Partial<AppOptions> & { store?: LinkStore; max?: numbe
   const app = buildApp({
     service,
     limiter: new FixedWindowRateLimiter({ max: overrides.max ?? 3, windowMs: 60_000, maxKeys: 100 }),
+    globalLimiter: new FixedWindowRateLimiter({
+      max: overrides.globalMax ?? 1000,
+      windowMs: 60_000,
+      maxKeys: 1,
+    }),
     baseUrl: "https://sho.rt",
     trustProxy: false,
     logger: { level: "info", stream },
@@ -143,6 +150,24 @@ describe("POST /api/links", () => {
     expect(spoofed.statusCode).toBe(429);
   });
 
+  it("caps creations for the whole service, so many addresses cannot fill the disk (SEV-2)", async () => {
+    const { app } = setup({ max: 5, globalMax: 2, trustProxy: ["127.0.0.1"] });
+    const from = (ip: string) => create(app, "https://example.com/", { "x-forwarded-for": ip });
+    expect((await from("1.1.1.1")).statusCode).toBe(201);
+    expect((await from("2.2.2.2")).statusCode).toBe(201);
+    const res = await from("3.3.3.3");
+    expect(res.statusCode).toBe(429);
+    expect(res.headers["retry-after"]).toBe("60");
+  });
+
+  it("checks the client's own limit first, so one noisy client does not use up the global cap", async () => {
+    const { app } = setup({ max: 1, globalMax: 2, trustProxy: ["127.0.0.1"] });
+    const from = (ip: string) => create(app, "https://example.com/", { "x-forwarded-for": ip });
+    expect((await from("1.1.1.1")).statusCode).toBe(201);
+    for (let i = 0; i < 5; i++) expect((await from("1.1.1.1")).statusCode).toBe(429);
+    expect((await from("2.2.2.2")).statusCode).toBe(201);
+  });
+
   it("does not rate-limit redirects", async () => {
     const { app } = setup({ max: 1 });
     await create(app, "https://example.com/");
@@ -155,6 +180,7 @@ describe("POST /api/links", () => {
     const store: LinkStore = {
       insert: () => Promise.resolve(false),
       findByCode: () => Promise.resolve(undefined),
+      disable: () => Promise.resolve(false),
       close: () => undefined,
     };
     const { app } = setup({ store });
@@ -247,6 +273,36 @@ describe("cross-cutting", () => {
     }
   });
 
+  it("answers a malformed URL path with our own 400 and security headers, not Fastify's error (SEV-4)", async () => {
+    const { app } = setup();
+    const res = await app.inject({ method: "GET", url: "/%E0%A4%A<svg>" });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: "invalid_request", message: "the request path is not valid" });
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    expect(res.body).not.toMatch(/FST_|svg/);
+  });
+
+  it("answers an over-long path parameter with the same fixed 400, without echoing it (SEV-4)", async () => {
+    const { app } = setup();
+    for (const url of [`/${"a".repeat(200)}`, `/api/links/${"a".repeat(200)}`]) {
+      const res = await app.inject({ method: "GET", url });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: "invalid_request", message: "the request path is not valid" });
+      expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    }
+  });
+
+  it("sends HSTS only when BASE_URL is https (SEV-5)", async () => {
+    const https = setup();
+    const hsts = (await https.app.inject({ method: "GET", url: "/healthz" })).headers[
+      "strict-transport-security"
+    ];
+    expect(hsts).toBe("max-age=31536000");
+    const http = setup({ baseUrl: "http://localhost:3000" });
+    const res = await http.app.inject({ method: "GET", url: "/healthz" });
+    expect(res.headers["strict-transport-security"]).toBeUndefined();
+  });
+
   it("answers unknown routes and methods with JSON 404", async () => {
     const { app } = setup();
     const res = await app.inject({ method: "DELETE", url: "/api/links/code0001" });
@@ -258,6 +314,7 @@ describe("cross-cutting", () => {
     const store: LinkStore = {
       insert: () => Promise.reject(new Error("disk on fire at /var/lib/secret/path")),
       findByCode: () => Promise.resolve(undefined),
+      disable: () => Promise.resolve(false),
       close: () => undefined,
     };
     const { app, logs } = setup({ store });
@@ -268,7 +325,7 @@ describe("cross-cutting", () => {
     expect(logs.join("")).toMatch(/disk on fire/);
   });
 
-  it("keeps personal data out of the logs: no client IP, headers, query string or target URL", async () => {
+  it("keeps personal data out of the logs: no client IP, headers, query string, target URL or code", async () => {
     const { app, logs } = setup({ trustProxy: ["127.0.0.1"] });
     await create(app, "https://example.com/private-target", {
       "x-forwarded-for": "198.51.100.23",
@@ -277,7 +334,8 @@ describe("cross-cutting", () => {
     await app.inject({ method: "GET", url: "/code0001?utm_source=newsletter&email=someone" });
     const text = logs.join("");
     expect(text).toMatch(/"method":"POST"/);
-    expect(text).toMatch(/"url":"\/code0001"/);
+    // The route pattern, not the path: a short code can be a capability for a private link (SEV-5).
+    expect(text).toMatch(/"url":"\/:code"/);
     expect(text).toMatch(/"statusCode":302/);
     for (const secret of [
       "198.51.100.23",
@@ -286,6 +344,7 @@ describe("cross-cutting", () => {
       "utm_source",
       "someone",
       "private-target",
+      "code0001",
     ]) {
       expect(text).not.toContain(secret);
     }

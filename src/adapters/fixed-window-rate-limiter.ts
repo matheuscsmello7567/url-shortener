@@ -9,7 +9,7 @@ interface Window {
 export interface FixedWindowOptions {
   max: number;
   windowMs: number;
-  /** Most clients tracked at once. Keeps memory bounded under a flood of distinct addresses. */
+  /** Most clients tracked at once. Keeps memory bounded; when full, the oldest window is evicted. */
   maxKeys: number;
   now?: () => number;
 }
@@ -38,10 +38,12 @@ export class FixedWindowRateLimiter implements RateLimiter {
     if (window === undefined || time >= window.resetAt) {
       if (window === undefined && this.#windows.size >= maxKeys) {
         this.#dropExpired(time);
-        // Still full of live clients: refuse rather than grow without limit.
-        if (this.#windows.size >= maxKeys)
-          return { allowed: false, retryAfterSeconds: Math.ceil(windowMs / 1000) };
+        // Still full of live clients: evict the window that ends first. Refusing instead would
+        // let anyone with enough addresses lock every other client out (SEV-1).
+        if (this.#windows.size >= maxKeys) this.#evictOldest();
       }
+      // Delete, then set: the Map's order stays the order in which windows end.
+      this.#windows.delete(key);
       window = { count: 0, resetAt: time + windowMs };
       this.#windows.set(key, window);
     }
@@ -51,6 +53,13 @@ export class FixedWindowRateLimiter implements RateLimiter {
     }
     window.count++;
     return { allowed: true };
+  }
+
+  #evictOldest(): void {
+    for (const key of this.#windows.keys()) {
+      this.#windows.delete(key);
+      return;
+    }
   }
 
   #dropExpired(time: number): void {
@@ -71,16 +80,16 @@ function ipv6Groups(address: string): number[] {
 
 /**
  * Rate-limit key for a client address. IPv4-mapped IPv6 becomes plain IPv4, and IPv6 is
- * grouped by /64: one home or server usually gets a whole /64, so per-address limits
- * would let it rotate through 2^64 addresses.
+ * grouped by /56: a home usually gets a /56 and a VPS a /48, so per-address (or per-/64)
+ * keys would let one customer rotate through millions of keys. A whole /48 maps to at
+ * most 256 keys.
  */
 export function clientKey(ip: string): string {
   const address = ip.replace(/%.*$/, ""); // drop an IPv6 zone id (fe80::1%eth0)
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
   if (mapped?.[1] !== undefined) return mapped[1];
   if (isIP(address) !== 6) return address;
-  const prefix = ipv6Groups(address.toLowerCase())
-    .slice(0, 4)
-    .map((group) => group.toString(16));
-  return `${prefix.join(":")}::/64`;
+  const [a = 0, b = 0, c = 0, d = 0] = ipv6Groups(address.toLowerCase());
+  const prefix = [a, b, c, d & 0xff00].map((group) => group.toString(16));
+  return `${prefix.join(":")}::/56`;
 }

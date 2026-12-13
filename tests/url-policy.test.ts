@@ -102,6 +102,14 @@ describe("checkTargetUrl", () => {
     "http://[fc00::1]/",
     "http://[fd12:3456::1]/",
     "http://[fe80::1]/",
+    // SEV-3: IPv4-compatible, 6to4, Teredo, discard-only and documentation ranges
+    "http://[::127.0.0.1]/",
+    "http://[2002:7f00:1::]/",
+    "http://[2001:0:4136:e378::1]/",
+    "http://[100::1]/",
+    "http://192.0.2.1/",
+    "http://198.51.100.7/",
+    "http://203.0.113.9/",
   ])("rejects the local or private address %s", (input) => {
     expect(reason(input)).toBe("private_address");
   });

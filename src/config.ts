@@ -8,7 +8,8 @@ export interface Config {
   /** Public origin the short links are built on, e.g. https://sho.rt (no path). */
   baseUrl: string;
   databasePath: string;
-  rateLimit: { max: number; windowSeconds: number };
+  /** Per client, and for the whole service (caps how fast the database can grow). */
+  rateLimit: { max: number; globalMax: number; windowSeconds: number };
   /** false, or the addresses/CIDRs of the reverse proxies allowed to set X-Forwarded-For. Never "all". */
   trustProxy: false | string[];
   logLevel: LogLevel;
@@ -56,6 +57,7 @@ export function loadConfig(env: Env): Config {
 
   const port = integer("PORT", 3000, 1, 65535);
   const max = integer("RATE_LIMIT_MAX", 10, 1, 1_000_000);
+  const globalMax = integer("RATE_LIMIT_GLOBAL_MAX", 600, 1, 1_000_000);
   const windowSeconds = integer("RATE_LIMIT_WINDOW_SECONDS", 60, 1, 86_400);
 
   let trustProxy: false | string[] = false;
@@ -86,7 +88,7 @@ export function loadConfig(env: Env): Config {
     port,
     baseUrl,
     databasePath,
-    rateLimit: { max, windowSeconds },
+    rateLimit: { max, globalMax, windowSeconds },
     trustProxy,
     logLevel: logLevel as LogLevel,
   };

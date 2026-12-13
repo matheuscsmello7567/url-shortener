@@ -8,8 +8,9 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
-      // index.ts is process wiring only (listen, signals); the smoke test runs it for real.
-      exclude: ["src/index.ts"],
+      // Process entries only (listen, signals, argv): the logic they call is tested, and the
+      // smoke test runs index.ts for real.
+      exclude: ["src/index.ts", "src/disable-link.ts"],
       reporter: ["text", "json-summary"],
       thresholds: { lines: 100, branches: 100, functions: 100, statements: 100 },
     },

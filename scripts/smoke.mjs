@@ -1,8 +1,9 @@
 // Smoke test of the real artifact, over real HTTP.
-//   node scripts/smoke.mjs                  -> starts dist/index.js twice (checks the restart keeps links)
+//   node scripts/smoke.mjs                  -> starts dist/index.js twice (checks the restart keeps links),
+//                                              then takes the link down with dist/disable-link.js
 //   node scripts/smoke.mjs --url <origin>   -> checks a server already running (the Docker image in CI)
 // The server under test must run with RATE_LIMIT_MAX=3.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +29,7 @@ function start() {
       BASE_URL: base,
       DATABASE_PATH: join(dir, "links.db"),
       RATE_LIMIT_MAX: "3",
+      RATE_LIMIT_GLOBAL_MAX: "100",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -106,6 +108,20 @@ try {
     check(output.includes('"statusCode":302'), "requests are logged");
     check(!output.includes("smoke-target"), "logs hold no target URL");
     check(!output.includes("remoteAddress"), "logs hold no client IP");
+    check(!output.includes(body.code), "logs hold no short code (route pattern only)");
+
+    // Operator takedown through the real command, while the server is running.
+    const takedown = spawnSync(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", "dist/disable-link.js", body.code],
+      { env: { ...process.env, DATABASE_PATH: join(dir, "links.db") }, encoding: "utf8" },
+    );
+    check(
+      takedown.status === 0 && takedown.stdout.includes(`disabled ${body.code}`),
+      "disable-link succeeds",
+    );
+    const gone = await fetch(`${base}/${body.code}`, { redirect: "manual" });
+    check(gone.status === 404, "a disabled link answers 404 at once");
   }
   console.log("smoke test passed");
 } finally {

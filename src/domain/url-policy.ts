@@ -39,15 +39,20 @@ for (const [network, prefix] of [
   ["192.0.0.0", 24],
   ["192.168.0.0", 16],
   ["198.18.0.0", 15],
+  ["192.0.2.0", 24], // documentation ranges (TEST-NET-1/2/3): never a real public site
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
   ["224.0.0.0", 3], // multicast (224/4) and reserved (240/4), broadcast included
 ] as const) {
   PRIVATE_IPV4.addSubnet(network, prefix, "ipv4");
 }
 for (const [network, prefix] of [
-  ["::", 128],
-  ["::1", 128],
+  ["::", 96], // unspecified, loopback and deprecated IPv4-compatible (::127.0.0.1)
   ["::ffff:0:0", 96], // IPv4-mapped: ::ffff:127.0.0.1 is loopback in disguise
   ["64:ff9b::", 96], // NAT64: can also wrap a private IPv4
+  ["100::", 64], // discard-only
+  ["2001::", 32], // Teredo: tunnels to an IPv4 address
+  ["2002::", 16], // 6to4: 2002:7f00:1:: wraps 127.0.0.1
   ["fc00::", 7],
   ["fe80::", 10],
   ["ff00::", 8],

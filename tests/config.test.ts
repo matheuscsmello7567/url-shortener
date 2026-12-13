@@ -8,7 +8,7 @@ describe("loadConfig", () => {
       port: 3000,
       baseUrl: "http://localhost:3000",
       databasePath: "data/links.db",
-      rateLimit: { max: 10, windowSeconds: 60 },
+      rateLimit: { max: 10, globalMax: 600, windowSeconds: 60 },
       trustProxy: false,
       logLevel: "info",
     });
@@ -22,6 +22,7 @@ describe("loadConfig", () => {
         BASE_URL: "https://sho.rt",
         DATABASE_PATH: ":memory:",
         RATE_LIMIT_MAX: "3",
+        RATE_LIMIT_GLOBAL_MAX: "50",
         RATE_LIMIT_WINDOW_SECONDS: "10",
         TRUST_PROXY: "10.0.0.0/8, 192.168.1.10,loopback",
         LOG_LEVEL: "warn",
@@ -31,7 +32,7 @@ describe("loadConfig", () => {
       port: 8080,
       baseUrl: "https://sho.rt",
       databasePath: ":memory:",
-      rateLimit: { max: 3, windowSeconds: 10 },
+      rateLimit: { max: 3, globalMax: 50, windowSeconds: 10 },
       trustProxy: ["10.0.0.0/8", "192.168.1.10", "loopback"],
       logLevel: "warn",
     });
@@ -66,6 +67,7 @@ describe("loadConfig", () => {
     ["RATE_LIMIT_MAX", "0"],
     ["RATE_LIMIT_MAX", "-1"],
     ["RATE_LIMIT_WINDOW_SECONDS", "0"],
+    ["RATE_LIMIT_GLOBAL_MAX", "0"],
     ["TRUST_PROXY", "10.0.0.0/33"],
     ["TRUST_PROXY", "::/129"],
     ["TRUST_PROXY", "10.0.0.0/8/1"],

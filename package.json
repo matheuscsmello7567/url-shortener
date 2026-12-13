@@ -16,6 +16,7 @@
     "lint": "prettier --check . && eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --coverage",
+    "disable-link": "node --disable-warning=ExperimentalWarning dist/disable-link.js",
     "smoke": "node scripts/smoke.mjs",
     "mutation": "node scripts/mutation.mjs"
   },

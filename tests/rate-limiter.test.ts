@@ -53,13 +53,30 @@ describe("FixedWindowRateLimiter", () => {
     expect(instance.size).toBe(1);
   });
 
-  it("fails closed when full of live keys, instead of growing without limit", () => {
-    const { instance } = limiter({ max: 5, maxKeys: 2 });
+  it("when full of live keys, evicts the window that ends first: a flood of addresses cannot lock everyone out (SEV-1)", () => {
+    const { instance, advance } = limiter({ max: 1, maxKeys: 2 });
     instance.hit("a");
+    advance(1000);
     instance.hit("b");
-    expect(instance.hit("c")).toEqual({ allowed: false, retryAfterSeconds: 60 });
+    instance.hit("b");
+    advance(1000);
+    expect(instance.hit("c")).toEqual({ allowed: true });
     expect(instance.size).toBe(2);
+    // "a" was evicted (oldest window); "b" kept its count.
+    expect(instance.hit("b").allowed).toBe(false);
     expect(instance.hit("a")).toEqual({ allowed: true });
+  });
+
+  it("orders windows by when they end, also after a window restarts", () => {
+    const { instance, advance } = limiter({ max: 1, maxKeys: 2, windowMs: 10_000 });
+    instance.hit("a");
+    advance(1000);
+    instance.hit("b");
+    advance(9500); // a's window ended, b's has not
+    instance.hit("a"); // a restarts: now it ends last
+    expect(instance.hit("c")).toEqual({ allowed: true }); // evicts b, not a
+    expect(instance.hit("a").allowed).toBe(false);
+    expect(instance.hit("b")).toEqual({ allowed: true });
   });
 });
 
@@ -73,13 +90,21 @@ describe("clientKey", () => {
     expect(clientKey("::FFFF:203.0.113.7")).toBe("203.0.113.7");
   });
 
-  it("groups IPv6 by /64, since one client usually owns the whole /64", () => {
-    expect(clientKey("2001:db8:1:2:aaaa::1")).toBe("2001:db8:1:2::/64");
-    expect(clientKey("2001:db8:1:2:bbbb:cccc:dddd:eeee")).toBe("2001:db8:1:2::/64");
-    expect(clientKey("2001:DB8:0001:0002::9")).toBe("2001:db8:1:2::/64");
-    expect(clientKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
-    expect(clientKey("::1")).toBe("0:0:0:0::/64");
-    expect(clientKey("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
+  it("groups IPv6 by /56, since one customer usually gets a /56 or a /48", () => {
+    expect(clientKey("2001:db8:1:2:aaaa::1")).toBe("2001:db8:1:0::/56");
+    expect(clientKey("2001:db8:1:ff:bbbb:cccc:dddd:eeee")).toBe("2001:db8:1:0::/56");
+    expect(clientKey("2001:db8:1:2ff::1")).toBe("2001:db8:1:200::/56");
+    expect(clientKey("2001:DB8:0001:0002::9")).toBe("2001:db8:1:0::/56");
+    expect(clientKey("2001:db8::1")).toBe("2001:db8:0:0::/56");
+    expect(clientKey("::1")).toBe("0:0:0:0::/56");
+    expect(clientKey("fe80::1%eth0")).toBe("fe80:0:0:0::/56");
+  });
+
+  it("gives a whole /48 at most 256 keys, so one VPS cannot fill the limiter (SEV-1)", () => {
+    const keys = new Set<string>();
+    // Every one of the 65 536 /64 networks inside 2001:db8:1::/48.
+    for (let i = 0; i < 65_536; i++) keys.add(clientKey(`2001:db8:1:${i.toString(16)}::1`));
+    expect(keys.size).toBe(256);
   });
 
   it("falls back to the raw text for anything that is not an IP", () => {

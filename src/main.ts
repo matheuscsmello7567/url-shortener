@@ -30,6 +30,11 @@ export function createServer(config: Config): FastifyInstance {
       windowMs: config.rateLimit.windowSeconds * 1000,
       maxKeys: RATE_LIMIT_MAX_KEYS,
     }),
+    globalLimiter: new FixedWindowRateLimiter({
+      max: config.rateLimit.globalMax,
+      windowMs: config.rateLimit.windowSeconds * 1000,
+      maxKeys: 1,
+    }),
     baseUrl: config.baseUrl,
     trustProxy: config.trustProxy,
     logger: { level: config.logLevel },
