@@ -5,11 +5,11 @@ applies each mutation below to one file, runs the whole suite with coverage off 
 assertion counts as a kill), then restores the file and checks it by SHA-256 before the next one.
 
 Each mutation is a bug someone could plausibly write: a security check deleted, a limit
-loosened, a default made unsafe. M31 to M38 break the fixes made after the delta-sev review.
+loosened, a default made unsafe. M31 to M38 break the fixes made after the delta-sev review; M39 brings back the full scan of the rate limiter.
 
-## Run of 2026-12-13 (178 tests)
+## Run of 2026-12-13 (180 tests)
 
-38 of 38 mutations killed
+39 of 39 mutations killed
 
 | # | Mutation | File | Killed by (one of) |
 | --- | --- | --- | --- |
@@ -51,3 +51,4 @@ loosened, a default made unsafe. M31 to M38 break the fixes made after the delta
 | M36 | 6to4 range not blocked (SEV-3) | `src/domain/url-policy.ts` | url-policy.test.ts::rejects the local or private address http://[2002:7f00:1::]/ |
 | M37 | router errors answered without security headers (SEV-4) | `src/http/app.ts` | app.test.ts::answers a malformed URL path with our own 400 and security headers, not Fastify's error (SEV-4) |
 | M38 | HSTS not sent on an https origin (SEV-5) | `src/http/app.ts` | app.test.ts::sends HSTS only when BASE_URL is https (SEV-5) |
+| M39 | every live window walked again for each new client (CPU) | `src/adapters/fixed-window-rate-limiter.ts` | rate-limiter.test.ts::admits a new client without walking every live window |

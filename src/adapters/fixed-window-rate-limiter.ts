@@ -62,9 +62,14 @@ export class FixedWindowRateLimiter implements RateLimiter {
     }
   }
 
+  /**
+   * Windows sit in the order they end, so the expired ones are at the front: stop at the
+   * first live one instead of walking every tracked client on each new request.
+   */
   #dropExpired(time: number): void {
     for (const [key, window] of this.#windows) {
-      if (time >= window.resetAt) this.#windows.delete(key);
+      if (time < window.resetAt) return;
+      this.#windows.delete(key);
     }
   }
 }
