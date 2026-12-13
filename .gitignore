@@ -31,3 +31,7 @@ npm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# This project
+dist/
+data/

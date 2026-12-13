@@ -1,17 +1,27 @@
 # Keep only the ecosystems this repo actually uses: Dependabot fails on a
 # configured ecosystem whose manifest is missing.
-#   Python project -> uncomment "uv".   Node project -> uncomment "npm".
+# cooldown: wait 7 days before proposing a new release, so a hijacked version is
+# usually yanked before it reaches this repo (supply-chain defense).
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-  # - package-ecosystem: uv
-  #   directory: /
-  #   schedule:
-  #     interval: weekly
-  # - package-ecosystem: npm
-  #   directory: /
-  #   schedule:
-  #     interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      dev-dependencies:
+        dependency-type: development
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

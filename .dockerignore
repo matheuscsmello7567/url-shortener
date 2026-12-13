@@ -1,0 +1,11 @@
+.git
+node_modules
+dist
+coverage
+data
+.env
+.env.*
+*.md
+docs
+tests
+scripts

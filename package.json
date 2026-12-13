@@ -1,0 +1,39 @@
+{
+  "name": "url-shortener",
+  "version": "0.1.0",
+  "private": true,
+  "description": "URL shortener API in TypeScript (Fastify + SQLite): safe redirects, rate-limited creation, no personal data stored.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node --disable-warning=ExperimentalWarning dist/index.js",
+    "dev": "npm run build && npm start",
+    "format": "prettier --write .",
+    "lint": "prettier --check . && eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --coverage",
+    "smoke": "node scripts/smoke.mjs",
+    "mutation": "node scripts/mutation.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/matheuscsmello7567/url-shortener.git"
+  },
+  "dependencies": {
+    "fastify": "5.12.9"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.17.0",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}
